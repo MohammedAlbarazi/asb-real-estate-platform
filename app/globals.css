@@ -1,0 +1,153 @@
+@import "tailwindcss";
+
+/*
+  Brand palette sampled from public/logo.png:
+  the logo sits on a deep royal navy with a metallic gold mark.
+  White dominates the page; navy frames it (header/footer); gold is the accent.
+*/
+@theme {
+  --color-navy-950: #08122f;
+  --color-navy-900: #0f2050;
+  --color-navy-800: #16295f;
+  --color-navy-700: #1d3576;
+  --color-navy-600: #274492;
+
+  --color-gold-600: #a8861c;
+  --color-gold-500: #c9a227;
+  --color-gold-400: #ddb949;
+  --color-gold-300: #e8c766;
+  --color-gold-100: #f7ecd0;
+
+  --color-sea-700: #1b5b9e;
+  --color-sea-600: #2a6fc4;
+  --color-sea-500: #3d86dc;
+  --color-sea-100: #e6eefa;
+
+  --color-ink: #17202e;
+  --color-muted: #5b6673;
+  --color-line: #e3e9f2;
+  --color-tint: #f5f8fc;
+
+  --radius-card: 1rem;
+
+  --shadow-soft: 0 1px 2px rgb(15 32 80 / 0.04), 0 8px 24px -12px rgb(15 32 80 / 0.14);
+  --shadow-lift: 0 2px 4px rgb(15 32 80 / 0.06), 0 24px 48px -20px rgb(15 32 80 / 0.28);
+}
+
+/*
+  next/font sets --font-arabic and --font-latin on <html>; `inline` keeps the
+  reference live rather than snapshotting it. Do not declare tokens with those
+  same two names here — a token would shadow the font variable it points at.
+*/
+@theme inline {
+  --font-sans: var(--font-arabic), var(--font-latin), "Segoe UI", system-ui,
+    sans-serif;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    background-color: #ffffff;
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    /* Arabic needs a little more line height than Latin defaults give it. */
+    line-height: 1.75;
+  }
+
+  /* Arabic headings read better slightly tighter than the body. */
+  h1,
+  h2,
+  h3,
+  h4 {
+    line-height: 1.35;
+    text-wrap: balance;
+  }
+
+  /* Saudi convention: Western digits, but keep them upright inside RTL text. */
+  [dir="rtl"] {
+    font-feature-settings: "ss01";
+  }
+
+  ::selection {
+    background-color: var(--color-gold-300);
+    color: var(--color-navy-950);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-gold-500);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  /* Metallic gold, used sparingly: the logo's own finish. */
+  .gold-gradient {
+    background-image: linear-gradient(
+      135deg,
+      var(--color-gold-600) 0%,
+      var(--color-gold-300) 45%,
+      var(--color-gold-500) 100%
+    );
+  }
+
+  .gold-text {
+    background-image: linear-gradient(
+      135deg,
+      var(--color-gold-500) 0%,
+      var(--color-gold-300) 50%,
+      var(--color-gold-500) 100%
+    );
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  /* Thin gold rule used under section headings. */
+  .rule-gold::after {
+    content: "";
+    display: block;
+    width: 3.5rem;
+    height: 3px;
+    margin-block-start: 0.875rem;
+    border-radius: 999px;
+    background-image: linear-gradient(
+      90deg,
+      var(--color-gold-500),
+      var(--color-gold-300)
+    );
+  }
+}
+
+@layer utilities {
+  /* Scroll reveal — the element is hidden until <Reveal> marks it visible.
+     Anyone with reduced-motion enabled sees it immediately. */
+  .reveal {
+    opacity: 0;
+    transform: translateY(18px);
+    transition:
+      opacity 0.7s cubic-bezier(0.16, 1, 0.3, 1),
+      transform 0.7s cubic-bezier(0.16, 1, 0.3, 1);
+    will-change: opacity, transform;
+  }
+
+  .reveal[data-visible="true"] {
+    opacity: 1;
+    transform: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .reveal {
+      opacity: 1;
+      transform: none;
+      transition: none;
+    }
+
+    html {
+      scroll-behavior: auto;
+    }
+  }
+}

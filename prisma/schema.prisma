@@ -1,0 +1,193 @@
+// SQLite for the local demo. The field types and conventions below are all
+// Postgres-compatible, so moving to Neon/Supabase/D1 later is a change to the
+// `provider` line plus a fresh migration — no application code changes.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+/// Throttling counters, shared by every rate-limited surface.
+/// Keys are namespaced by caller — "login:<ip>", "form:<ip>" — so one table
+/// serves all of them without the buckets colliding.
+///
+/// Lives in the database rather than process memory because a per-isolate
+/// counter protects nothing on Workers: each isolate keeps its own count.
+model AdminUser {
+  id             String @id @default(cuid())
+  username       String @unique
+  passwordHash   String
+  role           String @default("EDITOR")
+  enabled        Boolean @default(true)
+  sessionVersion Int @default(0)
+  createdAt      DateTime @default(now())
+  sessions       AdminSession[]
+}
+
+model AdminSession {
+  tokenHash      String @id
+  userId         String
+  user           AdminUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+  version        Int
+  expiresAt      Int
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+/// Append-only events. STARTED and outcome entries share operationId.
+model AdminActivity {
+  id             String @id @default(cuid())
+  operationId    String
+  actorId        String?
+  actorUsername  String
+  action         String
+  targetId       String?
+  outcome        String
+  details        String?
+  createdAt      DateTime @default(now())
+  @@index([createdAt, id])
+  @@index([actorId, createdAt])
+  @@index([operationId])
+}
+
+model RateLimitBucket {
+  key   String @id
+  count Int    @default(0)
+  /// Epoch *seconds*, not DateTime: keeps the D1 adapter's TEXT-datetime
+  /// handling out of the picture and makes the window check plain numeric
+  /// comparison inside the atomic upsert.
+  resetAt Int
+}
+
+/// A buyer telling us what they are looking for.
+/// Option fields store stable keys (see lib/options.ts), never display labels,
+/// so records render correctly in Arabic and English alike.
+model BuyerInquiry {
+  id           String   @id @default(cuid())
+  name         String
+  phone        String
+  email        String?
+  propertyType String
+  deedType     String
+  city         String
+  district     String?
+  budgetRange  String
+  areaSqm      Int?
+  contactPref  String
+  notes        String?
+  status       String   @default("NEW")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([status, createdAt])
+}
+
+/// An owner (or their agent) offering a property for us to market.
+/// Only name, phone, and propertyType are required: this is a first contact,
+/// not an application. The company collects the صك, the price, and everything
+/// else over WhatsApp once they have spoken to the owner — so every other
+/// column is nullable by design.
+model SellerSubmission {
+  id            String   @id @default(cuid())
+  name          String
+  phone         String
+  propertyType  String
+  submitterRole String?
+  deedType      String?
+  city          String?
+  district      String?
+  areaSqm       Int?
+  propertyAge   String?
+  askingPrice   Int?
+  negotiable    Boolean  @default(false)
+  description   String?
+  status        String   @default("NEW")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  files UploadedFile[]
+
+  @@index([status, createdAt])
+}
+
+/// A property the company advertises publicly. Unlike SellerSubmission (an
+/// inbound lead), this is outbound marketing content the company controls.
+///
+/// Every descriptive field is nullable on purpose: the records are seeded with
+/// nothing but their poster image, and the copy is filled in from the admin
+/// page afterwards. A property with no title still renders.
+model Property {
+  id        String  @id @default(cuid())
+  /// Public URL segment. Server-generated, never derived from request input.
+  slug      String  @unique
+  sortOrder Int     @default(0)
+  published Boolean @default(true)
+  /// At most one row is selected by the admin action for the homepage gallery.
+  featured  Boolean @default(false)
+  /// Position 1..4 in the homepage highlights; null means not highlighted.
+  highlightOrder Int?
+
+  title       String?
+  description String?
+  location    String?
+
+  /// Stable keys from lib/options.ts — PROPERTY_TYPES and CITIES.
+  propertyType String?
+  city         String?
+
+  areaSqm Int?
+
+  /// The posters quote both totals and per-square-metre rates, so the unit has
+  /// to travel with the number — rendering 4,000 SAR/m² as a total would be off
+  /// by the plot size. Both null means the listing simply shows no price;
+  /// there is no "on request" fallback, by design.
+  priceAmount Int?
+  priceUnit   String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  images PropertyImage[]
+
+  @@index([published, sortOrder])
+  @@index([featured, published])
+  @@index([highlightOrder, published])
+}
+
+/// One image on a property, ordered. `source` is what lets the admin upload
+/// path land later without a migration: seeded rows are STATIC files committed
+/// under public/, and anything uploaded after the R2 move is R2.
+model PropertyImage {
+  id         String   @id @default(cuid())
+  propertyId String
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  /// IMAGE_SOURCES key.
+  source String
+  /// Base name for STATIC ("property-01" → -card/-full), object key for R2.
+  storageKey String
+  sortOrder  Int      @default(0)
+  createdAt  DateTime @default(now())
+
+  @@index([propertyId, sortOrder])
+}
+
+/// Metadata only. The bytes live in ./storage/uploads (outside /public) and are
+/// served solely through the session-guarded /api/files/[id] route.
+model UploadedFile {
+  id           String   @id @default(cuid())
+  originalName String
+  storedName   String   @unique
+  mimeType     String
+  sizeBytes    Int
+  createdAt    DateTime @default(now())
+
+  submissionId String
+  submission   SellerSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  @@index([submissionId])
+}
